@@ -1,0 +1,285 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  CASHIER
+  KITCHEN
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  CLEANING
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  COOKING
+  READY
+  SERVED
+  CANCELLED
+}
+
+enum KitchenTicketStatus {
+  NEW
+  ACCEPTED
+  COOKING
+  READY
+  SERVED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  PROMPTPAY
+  CARD
+  EWALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  password    String
+  name        String
+  role        Role      @default(CASHIER)
+  phone       String?
+  avatar      String?
+  isActive    Boolean   @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  orders      Order[]
+  auditLogs   AuditLog[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  image       String?
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  menus       Menu[]
+
+  @@index([isActive])
+  @@index([sortOrder])
+  @@map("categories")
+}
+
+model Menu {
+  id          String    @id @default(cuid())
+  categoryId  String
+  name        String
+  description String?   @db.Text
+  price       Decimal   @db.Decimal(10, 2)
+  image       String?
+  isAvailable Boolean   @default(true)
+  isPopular   Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  category    Category  @relation(fields: [categoryId], references: [id])
+  orderItems  OrderItem[]
+  cartItems   CartItem[]
+
+  @@index([categoryId])
+  @@index([isAvailable])
+  @@index([isPopular])
+  @@map("menus")
+}
+
+model RestaurantTable {
+  id          String      @id @default(cuid())
+  tableNumber String      @unique
+  name        String
+  capacity    Int         @default(4)
+  status      TableStatus @default(AVAILABLE)
+  qrCode      String?     @db.Text
+  floor       Int         @default(1)
+  deletedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  orders      Order[]
+  cartSession CartSession?
+
+  @@index([tableNumber])
+  @@index([status])
+  @@map("tables")
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  tableId       String
+  userId        String?
+  orderNumber   String      @unique
+  status        OrderStatus @default(PENDING)
+  notes         String?     @db.Text
+  subtotal      Decimal     @db.Decimal(10, 2) @default(0)
+  tax           Decimal     @db.Decimal(10, 2) @default(0)
+  total         Decimal     @db.Decimal(10, 2) @default(0)
+  round         Int         @default(1)
+  customerName  String?
+  deletedAt     DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  table         RestaurantTable @relation(fields: [tableId], references: [id])
+  user          User?       @relation(fields: [userId], references: [id])
+  items         OrderItem[]
+  payment       Payment?
+  kitchenTicket KitchenTicket?
+
+  @@index([tableId])
+  @@index([status])
+  @@index([orderNumber])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          String      @id @default(cuid())
+  orderId     String
+  menuId      String
+  quantity    Int
+  unitPrice   Decimal     @db.Decimal(10, 2)
+  totalPrice  Decimal     @db.Decimal(10, 2)
+  notes       String?
+  status      OrderStatus @default(PENDING)
+  deletedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  order       Order       @relation(fields: [orderId], references: [id])
+  menu        Menu        @relation(fields: [menuId], references: [id])
+
+  @@index([orderId])
+  @@index([menuId])
+  @@map("order_items")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  amount          Decimal       @db.Decimal(10, 2)
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  promptpayRef    String?
+  promptpayQr     String?       @db.Text
+  transactionId   String?
+  paidAt          DateTime?
+  notes           String?
+  deletedAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  order           Order         @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("payments")
+}
+
+model KitchenTicket {
+  id          String              @id @default(cuid())
+  orderId     String              @unique
+  status      KitchenTicketStatus @default(NEW)
+  acceptedAt  DateTime?
+  cookingAt   DateTime?
+  readyAt     DateTime?
+  servedAt    DateTime?
+  cancelledAt DateTime?
+  notes       String?
+  deletedAt   DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  order       Order               @relation(fields: [orderId], references: [id])
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("kitchen_tickets")
+}
+
+model CartSession {
+  id          String    @id @default(cuid())
+  tableId     String    @unique
+  sessionKey  String    @unique @default(cuid())
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  table       RestaurantTable @relation(fields: [tableId], references: [id])
+  items       CartItem[]
+
+  @@index([tableId])
+  @@index([sessionKey])
+  @@map("cart_sessions")
+}
+
+model CartItem {
+  id            String      @id @default(cuid())
+  cartSessionId String
+  menuId        String
+  quantity      Int
+  notes         String?
+  addedBy       String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  cartSession   CartSession @relation(fields: [cartSessionId], references: [id], onDelete: Cascade)
+  menu          Menu        @relation(fields: [menuId], references: [id])
+
+  @@index([cartSessionId])
+  @@index([menuId])
+  @@map("cart_items")
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  userId      String?
+  action      String
+  entity      String
+  entityId    String?
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  user        User?     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entity])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
